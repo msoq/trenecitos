@@ -9,6 +9,8 @@
   const SPACING = 15;
   const MAX_WAGONS = 7;
   const SPEED = 1.6;
+  const MAX_LV = 6;
+  const LH = Models.LH;
   const SAVE_KEY = 'trenecitos-v1';
   const COLORS = ['#d9534f', '#4a7fc1', '#4f9d69', '#f0b93a', '#9b72cf', '#ef8a3c', '#3fa7a3'];
   const WAGON_TYPES = ['box', 'logs', 'pass', 'cargo'];
@@ -18,6 +20,7 @@
   const isStraight = (a, b) => opp(a) === b;
   const segLen = (a, b) => (isStraight(a, b) ? 1 : Math.PI / 4);
   const key = (x, y) => x + ',' + y;
+  const tkey = (x, y, l) => x + ',' + y + ',' + l;
   const rand = (n) => Math.floor(Math.random() * n);
   const pick = (arr) => arr[rand(arr.length)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -48,33 +51,13 @@
     return { x: c.cx + 0.5 * Math.cos(an), y: c.cy + 0.5 * Math.sin(an), h: an + Math.sign(c.d) * Math.PI / 2 };
   }
 
-  function statePos(s) {
-    const p = segPoint(s.a, s.b, s.t);
-    return { x: (s.x + p.x) * TILE, y: (s.y + p.y) * TILE, h: p.h };
-  }
-
   function hash(x, y) {
     let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return (h ^ (h >>> 16)) >>> 0;
   }
 
-  function seeded(seed) {
-    let s = seed >>> 0 || 1;
-    return () => {
-      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-      return s / 4294967296;
-    };
-  }
-
-  function shade(hex, amt) {
-    const n = parseInt(hex.slice(1), 16);
-    const f = (c) => clamp(Math.round(amt < 0 ? c * (1 + amt) : c + (255 - c) * amt), 0, 255);
-    const r = f(n >> 16);
-    const g = f((n >> 8) & 255);
-    const b = f(n & 255);
-    return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
-  }
+  const seeded = Models.seeded;
 
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -100,7 +83,8 @@
   const decorRoot = new THREE.Group();
   const trainRoot = new THREE.Group();
   const fxRoot = new THREE.Group();
-  scene.add(trackRoot, decorRoot, trainRoot, fxRoot);
+  const ghostRoot = new THREE.Group();
+  scene.add(trackRoot, decorRoot, trainRoot, fxRoot, ghostRoot);
   const hoverMesh = Models.hoverMarker();
   hoverMesh.visible = false;
   scene.add(hoverMesh);
@@ -133,19 +117,53 @@
   function freshStats() {
     return {
       dist: 0, bigLoop: false, switchPass: false, stationStop: false, tunnel: false,
-      toot: false, swToggle: false, twoStations: false,
+      toot: false, swToggle: false, twoStations: false, climb: false, under: false, triple: false,
       pTrack: 0, pTrain: 0, pTree: 0, pHouse: 0, pFlowers: 0,
     };
   }
 
-  const getT = (x, y) => tiles.get(key(x, y));
+  const getTile = (x, y, l) => tiles.get(tkey(x, y, l));
   const hasSide = (t, s) => t.segs.some((g) => g[0] === s || g[1] === s);
   const sameSeg = (g, a, b) => (g[0] === a && g[1] === b) || (g[0] === b && g[1] === a);
-  const isSingleStraight = (t) => t && t.segs.length === 1 && isStraight(t.segs[0][0], t.segs[0][1]);
+  const isSingleStraight = (t) => !!t && t.segs.length === 1 && isStraight(t.segs[0][0], t.segs[0][1]);
+  const topLv = (t) => t.lv + (t.ramp ? 1 : 0);
 
-  function connectsBack(x, y, s) {
-    const n = getT(x + DX[s], y + DY[s]);
-    return !!n && hasSide(n, opp(s));
+  function tilesAt(x, y) {
+    const out = [];
+    for (let l = 0; l <= MAX_LV; l++) {
+      const t = getTile(x, y, l);
+      if (t) out.push(t);
+    }
+    return out;
+  }
+
+  function sideH(t, s) {
+    if (!t.ramp) return t.lv;
+    return s === t.segs[0][1] ? t.lv + 1 : t.lv;
+  }
+
+  function endAt(x, y, s, h) {
+    for (const t of tilesAt(x, y)) {
+      if (t.bumper === s) continue;
+      if (hasSide(t, s) && sideH(t, s) === h) return t;
+    }
+    return null;
+  }
+
+  function connectsBack(x, y, s, h) {
+    return !!endAt(x + DX[s], y + DY[s], opp(s), h);
+  }
+
+  function clashes(t, lo, hi) {
+    return lo <= topLv(t) + 1 && t.lv <= hi + 1;
+  }
+
+  function cellBlocked(x, y, lo, hi, ignoreSameLv) {
+    for (const t of tilesAt(x, y)) {
+      if (ignoreSameLv && t.lv === lo) continue;
+      if (clashes(t, lo, hi)) return true;
+    }
+    return false;
   }
 
   function tidy(t) {
@@ -158,14 +176,20 @@
     if (!isSingleStraight(t)) {
       t.station = false;
       t.tunnel = false;
+      t.ramp = false;
+      t.bumper = null;
     }
   }
 
-  function newTile(x, y, segs) {
+  function newTile(x, y, lv, segs, extra) {
     decor.delete(key(x, y));
-    const t = { x, y, segs, sw: 0, station: false, tunnel: false };
-    tiles.set(key(x, y), t);
+    const t = Object.assign({ x, y, lv, segs, sw: 0, station: false, tunnel: false, ramp: false, bumper: null, j: 0 }, extra || {});
+    tiles.set(tkey(x, y, lv), t);
     return t;
+  }
+
+  function removeTile(t) {
+    tiles.delete(tkey(t.x, t.y, t.lv));
   }
 
   function multiSides(t) {
@@ -179,9 +203,14 @@
 
   let drag = null;
 
+  function dragTile(x, y) {
+    return getTile(x, y, drag.lv);
+  }
+
   function leaveTile(px, py, d) {
-    const k = key(px, py);
-    const t = tiles.get(k);
+    const t = dragTile(px, py);
+    const k = tkey(px, py, drag.lv);
+    if (t && (t.ramp || t.bumper !== null)) { drag.prov = null; return; }
     if (drag.prov && drag.prov.k === k && t) {
       const g = drag.prov.seg;
       if (g[0] !== d) g[1] = d;
@@ -191,14 +220,14 @@
     }
     drag.prov = null;
     if (!t) {
-      newTile(px, py, [[opp(d), d]]);
+      newTile(px, py, drag.lv, [[opp(d), d]]);
       return;
     }
     if (hasSide(t, d)) return;
     if (t.segs.length === 1) {
       const g = t.segs[0];
       for (let i = 0; i < 2; i++) {
-        if (!connectsBack(px, py, g[i]) && g[1 - i] !== d) {
+        if (!connectsBack(px, py, g[i], drag.lv) && g[1 - i] !== d) {
           g[i] = d;
           tidy(t);
           return;
@@ -215,21 +244,21 @@
 
   function enterTile(x, y, d) {
     const e = opp(d);
-    const k = key(x, y);
-    const t = tiles.get(k);
+    const k = tkey(x, y, drag.lv);
+    const t = dragTile(x, y);
     if (!t) {
-      const nt = newTile(x, y, [[e, d]]);
+      const nt = newTile(x, y, drag.lv, [[e, d]]);
       drag.prov = { k, seg: nt.segs[0] };
       return;
     }
-    if (hasSide(t, e)) {
+    if (t.ramp || t.bumper !== null || hasSide(t, e)) {
       drag.prov = null;
       return;
     }
     if (t.segs.length === 1) {
       const g = t.segs[0];
       for (let i = 0; i < 2; i++) {
-        if (!connectsBack(x, y, g[i]) && g[1 - i] !== e) {
+        if (!connectsBack(x, y, g[i], drag.lv) && g[1 - i] !== e) {
           g[i] = e;
           tidy(t);
           drag.prov = null;
@@ -248,13 +277,19 @@
 
   function dragTo(cx, cy, silent) {
     let guard = 0;
-    while ((drag.cx !== cx || drag.cy !== cy) && guard++ < 200) {
+    while (!drag.blocked && (drag.cx !== cx || drag.cy !== cy) && guard++ < 200) {
       let d;
       if (drag.cx !== cx) d = cx > drag.cx ? 1 : 3;
       else d = cy > drag.cy ? 2 : 0;
+      const nx = drag.cx + DX[d];
+      const ny = drag.cy + DY[d];
+      if (cellBlocked(nx, ny, drag.lv, drag.lv, true)) {
+        drag.blocked = true;
+        return;
+      }
       leaveTile(drag.cx, drag.cy, d);
-      drag.cx += DX[d];
-      drag.cy += DY[d];
+      drag.cx = nx;
+      drag.cy = ny;
       enterTile(drag.cx, drag.cy, d);
       drag.moved = true;
       if (!silent) {
@@ -265,24 +300,41 @@
   }
 
   function buildPath(cells) {
-    drag = { cx: cells[0][0], cy: cells[0][1], prov: null, moved: false };
+    drag = { cx: cells[0][0], cy: cells[0][1], lv: 0, prov: null, moved: false, blocked: false };
     for (let i = 1; i < cells.length; i++) dragTo(cells[i][0], cells[i][1], true);
     drag = null;
   }
 
-  function clickTrack(cx, cy) {
-    const t = getT(cx, cy);
+  function finishDrag() {
+    const p = drag.prov;
+    if (!p) return;
+    const t = tiles.get(p.k);
+    if (!t || t.segs.length < 2) return;
+    const g = p.seg;
+    if (connectsBack(t.x, t.y, g[1], t.lv)) return;
+    const sides = [...new Set(t.segs.filter((o) => o !== g).flat())].filter((s) => s !== g[0]);
+    if (!sides.length) return;
+    g[1] = sides.find((s) => s !== opp(g[0])) ?? sides[0];
+    tidy(t);
+  }
+
+  function clickTrack(cx, cy, lv) {
+    const t = getTile(cx, cy, lv);
     if (!t) {
-      newTile(cx, cy, [[3, 1]]);
+      if (cellBlocked(cx, cy, lv, lv, true)) return;
+      newTile(cx, cy, lv, [[3, 1]]);
       stats.pTrack++;
       sfx.clack();
       return;
     }
+    if (t.ramp) return;
     if (t.segs.length === 1) {
       const g = t.segs[0];
       const i = PIECES.findIndex((p) => sameSeg(g, p[0], p[1]));
       const n = PIECES[(i + 1) % PIECES.length];
       t.segs = [[n[0], n[1]]];
+      t.bumper = null;
+      t.j = 0;
       tidy(t);
       sfx.clack();
       return;
@@ -296,7 +348,170 @@
     sfx.click();
   }
 
-  const flip = (s) => ({ x: s.x, y: s.y, a: s.b, b: s.a, t: 1 - s.t });
+  const PIECE_DEFS = [
+    { id: 'draw', name: 'Dibujar', draw: true },
+    { id: 's1', name: 'Recta corta', cells: [[0, 0, [[2, 0]]]] },
+    { id: 's2', name: 'Recta media', cells: [[0, 0, [[2, 0]]], [0, -1, [[2, 0]]]] },
+    { id: 's3', name: 'Recta larga', cells: [[0, 0, [[2, 0]]], [0, -1, [[2, 0]]], [0, -2, [[2, 0]]]] },
+    { id: 'curve', name: 'Curva', cells: [[0, 0, [[2, 1]]]] },
+    { id: 'up', name: 'Rampa sube', cells: [[0, 0, [[2, 0]], { ramp: true }]] },
+    { id: 'down', name: 'Rampa baja', cells: [[0, 0, [[0, 2]], { ramp: true }]] },
+    { id: 'swL', name: 'Desvío izq.', cells: [[0, 0, [[2, 0], [2, 3]]]] },
+    { id: 'swR', name: 'Desvío dcha.', cells: [[0, 0, [[2, 0], [2, 1]]]] },
+    { id: 'swY', name: 'Desvío Y', cells: [[0, 0, [[2, 3], [2, 1]]]] },
+    { id: 'sw3', name: 'Triple', cells: [[0, 0, [[2, 0], [2, 3], [2, 1]]]] },
+    { id: 'cross', name: 'Cruce', cells: [[0, 0, [[2, 0], [3, 1]]]] },
+    { id: 'stop', name: 'Tope', cells: [[0, 0, [[2, 0]], { bumper: 0 }]] },
+  ];
+
+  let piece = PIECE_DEFS[1];
+  let pieceRot = 0;
+  let manualLv = 0;
+  let rotTouched = false;
+  let ghostSig = '';
+  let ghostCell = null;
+  let touchCell = null;
+  let currentPlan = null;
+
+  function rotOff(dx, dy, r) {
+    let x = dx;
+    let y = dy;
+    for (let i = 0; i < r; i++) {
+      const nx = -y;
+      y = x;
+      x = nx;
+    }
+    return [x, y];
+  }
+
+  function planPiece(def, cx, cy, rot) {
+    const cells = def.cells.map(([dx, dy, segs, extra]) => {
+      const [ox, oy] = rotOff(dx, dy, rot);
+      const e = extra || {};
+      return {
+        x: cx + ox,
+        y: cy + oy,
+        segs: segs.map((g) => [(g[0] + rot) % 4, (g[1] + rot) % 4]),
+        ramp: !!e.ramp,
+        bumper: e.bumper === undefined ? null : (e.bumper + rot) % 4,
+        j: 0,
+      };
+    });
+    const inPiece = (x, y) => cells.some((c) => c.x === x && c.y === y);
+    const ends = [];
+    for (const c of cells) {
+      const sides = [...new Set(c.segs.flat())];
+      for (const s of sides) {
+        const nx = c.x + DX[s];
+        const ny = c.y + DY[s];
+        if (inPiece(nx, ny)) {
+          c.j |= 1 << s;
+          continue;
+        }
+        if (c.bumper === s) continue;
+        const off = c.ramp && s === c.segs[0][1] ? 1 : 0;
+        ends.push({ nx, ny, s, off, entry: c === cells[0] && s === (2 + rot) % 4 });
+      }
+    }
+    ends.sort((a, b) => b.entry - a.entry);
+    let lv = null;
+    let entrySnap = false;
+    for (const e of ends) {
+      for (const t of tilesAt(e.nx, e.ny)) {
+        const back = opp(e.s);
+        if (t.bumper === back || !hasSide(t, back)) continue;
+        const cand = sideH(t, back) - e.off;
+        if (cand >= 0 && cand < MAX_LV) {
+          lv = cand;
+          entrySnap = e.entry;
+          break;
+        }
+      }
+      if (lv !== null) break;
+    }
+    const snapped = lv !== null;
+    if (!snapped) lv = manualLv;
+    let valid = lv >= 0 && lv < MAX_LV;
+    for (const c of cells) {
+      if (cellBlocked(c.x, c.y, lv, lv + (c.ramp ? 1 : 0), true)) valid = false;
+    }
+    return { def, cells, lv, valid, snapped, entrySnap, rot };
+  }
+
+  function placePlan(plan) {
+    if (!plan.valid) {
+      toast('Aquí no cabe 🙈 Prueba otra altura o sitio');
+      sfx.bump();
+      return;
+    }
+    for (const c of plan.cells) {
+      const old = getTile(c.x, c.y, plan.lv);
+      if (old) removeTile(old);
+      newTile(c.x, c.y, plan.lv, c.segs.map((g) => [...g]), { ramp: c.ramp, bumper: c.bumper, j: c.j });
+    }
+    stats.pTrack += plan.cells.length;
+    if (plan.def.id === 'sw3') stats.triple = true;
+    sfx.clack();
+    setTimeout(() => sfx.clack(), 70);
+  }
+
+  function cellAtScreen(sx, sy, lv) {
+    const w = toWorld(sx, sy, lv * LH + Models.TRACK_H);
+    return w ? cellOf(w) : null;
+  }
+
+  function computePlan() {
+    if (tool !== 'track' || piece.draw) return null;
+    let cell = touchCell;
+    if (!cell && hoverScreen) {
+      cell = cellAtScreen(hoverScreen.x, hoverScreen.y, 0);
+      if (!cell) return null;
+      const first = planPiece(piece, cell.x, cell.y, pieceRot);
+      if (first.lv > 0) {
+        const c2 = cellAtScreen(hoverScreen.x, hoverScreen.y, first.lv);
+        if (c2) cell = c2;
+      }
+    }
+    if (!cell) return null;
+    if (!ghostCell || ghostCell.x !== cell.x || ghostCell.y !== cell.y) {
+      ghostCell = cell;
+      rotTouched = false;
+    }
+    let plan = planPiece(piece, cell.x, cell.y, pieceRot);
+    if (!plan.entrySnap && !rotTouched) {
+      const opts = [1, 2, 3].map((r) => planPiece(piece, cell.x, cell.y, (pieceRot + r) % 4)).filter((p) => p.valid);
+      const better = opts.find((p) => p.entrySnap) || (!plan.snapped && opts.find((p) => p.snapped));
+      if (better) {
+        pieceRot = better.rot;
+        plan = better;
+      }
+    }
+    return plan;
+  }
+
+  function updateGhost() {
+    currentPlan = computePlan();
+    const sig = currentPlan ? JSON.stringify([currentPlan.cells, currentPlan.lv, currentPlan.valid]) : '';
+    if (sig === ghostSig) return;
+    ghostSig = sig;
+    ghostRoot.clear();
+    if (!currentPlan) return;
+    for (const c of currentPlan.cells) {
+      const g = buildTile(Object.assign({ x: c.x, y: c.y, lv: currentPlan.lv, sw: 0, station: false, tunnel: false }, c), true);
+      Models.ghostify(g, currentPlan.valid);
+      g.position.y += 0.015;
+      ghostRoot.add(g);
+    }
+    levelEl.textContent = currentPlan.lv;
+  }
+
+  function rotatePiece() {
+    pieceRot = (pieceRot + 1) % 4;
+    rotTouched = true;
+    sfx.click();
+  }
+
+  const flip = (s) => ({ x: s.x, y: s.y, l: s.l, a: s.b, b: s.a, t: 1 - s.t });
 
   function step(s, dist) {
     const res = { dead: false, entered: false, multi: false };
@@ -304,10 +519,17 @@
     let guard = 0;
     while (s.t >= 1 && guard++ < 8) {
       const over = (s.t - 1) * segLen(s.a, s.b);
+      const cur = getTile(s.x, s.y, s.l);
+      if (!cur || cur.bumper === s.b) {
+        s.t = 1;
+        res.dead = true;
+        return res;
+      }
+      const h = sideH(cur, s.b);
       const nx = s.x + DX[s.b];
       const ny = s.y + DY[s.b];
       const e = opp(s.b);
-      const t = getT(nx, ny);
+      const t = endAt(nx, ny, e, h);
       const c = t ? t.segs.filter((g) => g[0] === e || g[1] === e) : [];
       if (!c.length) {
         s.t = 1;
@@ -321,12 +543,26 @@
       }
       s.x = nx;
       s.y = ny;
+      s.l = t.lv;
       s.a = e;
       s.b = g[0] === e ? g[1] : g[0];
       s.t = over / segLen(s.a, s.b);
       res.entered = true;
     }
     return res;
+  }
+
+  function statePos(s) {
+    const p = segPoint(s.a, s.b, s.t);
+    const t = getTile(s.x, s.y, s.l);
+    let z = s.l * LH;
+    let slope = 0;
+    if (t && t.ramp) {
+      const up = s.a === t.segs[0][0];
+      z = (t.lv + (up ? s.t : 1 - s.t)) * LH;
+      slope = Math.atan(LH) * (up ? 1 : -1);
+    }
+    return { x: (s.x + p.x) * TILE, y: (s.y + p.y) * TILE, h: p.h, z, slope };
   }
 
   function walkBack(from, n) {
@@ -345,10 +581,9 @@
     return { k: pick(WAGON_TYPES), c: pick(COLORS), v: rand(1000) };
   }
 
-  function makeTrain(x, y) {
-    const t = getT(x, y);
+  function makeTrain(t) {
     const g = t.segs[0];
-    const head = { x, y, a: g[0], b: g[1], t: 0.5 };
+    const head = { x: t.x, y: t.y, l: t.lv, a: g[0], b: g[1], t: 0.5 };
     const tr = {
       color: pick(COLORS),
       wagons: [makeWagon(), makeWagon()],
@@ -383,18 +618,20 @@
     if (r.multi) stats.switchPass = true;
     if (r.entered) {
       sfx.tick();
-      const k = lead.x + ',' + lead.y + ',' + lead.a;
+      const k = lead.x + ',' + lead.y + ',' + lead.l + ',' + lead.a;
       if (tr.seen.has(k)) {
         if (tr.seen.size >= 24) stats.bigLoop = true;
         tr.seen.clear();
       }
       tr.seen.add(k);
       if (tr.seen.size > 5000) tr.seen.clear();
+      for (const o of tilesAt(lead.x, lead.y)) if (o.lv >= lead.l + 2) stats.under = true;
     }
-    const t = getT(lead.x, lead.y);
+    const t = getTile(lead.x, lead.y, lead.l);
     if (!t) return;
     if (t.tunnel) stats.tunnel = true;
-    const sk = key(lead.x, lead.y);
+    if (t.ramp && lead.a === t.segs[0][0]) stats.climb = true;
+    const sk = tkey(lead.x, lead.y, lead.l);
     if (t.station) {
       if (tr.lastSt !== sk && lead.t >= 0.45) {
         tr.stop = 2.4;
@@ -440,7 +677,7 @@
     if (tr.smokeT <= 0 && tr.stop <= 0) {
       tr.smokeT = 0.3;
       const p = locoChimney(tr);
-      particles.push({ x: p.x, y: p.y, h: 0.52, vx: (Math.random() - 0.5) * 6, vy: (Math.random() - 0.5) * 6, vh: 0.35 + Math.random() * 0.15, r: 0.045, gr: 0.11, a: 0.6, da: 0.45 });
+      particles.push({ x: p.x, y: p.y, h: p.z + 0.52, vx: (Math.random() - 0.5) * 6, vy: (Math.random() - 0.5) * 6, vh: 0.35 + Math.random() * 0.15, r: 0.045, gr: 0.11, a: 0.6, da: 0.45 });
     }
   }
 
@@ -450,42 +687,51 @@
 
   function locoChimney(tr) {
     const p = statePos(tr.trail[0]);
-    return { x: p.x + Math.cos(p.h) * 0.17 * TILE, y: p.y + Math.sin(p.h) * 0.17 * TILE };
+    return { x: p.x + Math.cos(p.h) * 0.17 * TILE, y: p.y + Math.sin(p.h) * 0.17 * TILE, z: p.z };
   }
 
   function trainValid(tr) {
     for (let j = 0; j <= tr.wagons.length; j++) {
       const s = carState(tr, j);
-      const t = getT(s.x, s.y);
+      const t = getTile(s.x, s.y, s.l);
       if (!t || !t.segs.some((g) => sameSeg(g, s.a, s.b))) return false;
     }
     return true;
   }
 
-  function puff(x, y, n = 8, col) {
+  function puff(x, y, z, n, col) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = 15 + Math.random() * 30;
-      particles.push({ x, y, h: 0.25, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0.2 + Math.random() * 0.3, r: 0.06 + Math.random() * 0.05, gr: 0.18, a: 0.75, da: 0.9, col });
+      particles.push({ x, y, h: z + 0.25, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0.2 + Math.random() * 0.3, r: 0.06 + Math.random() * 0.05, gr: 0.18, a: 0.75, da: 0.9, col });
     }
   }
 
   function removeTrain(tr) {
     for (let j = 0; j <= tr.wagons.length; j++) {
       const p = statePos(carState(tr, j));
-      puff(p.x, p.y, 5);
+      puff(p.x, p.y, p.z, 5);
     }
     trains = trains.filter((t) => t !== tr);
   }
 
-  function hitTrain(wx, wy) {
+  const projV = new THREE.Vector3();
+
+  function hitTrain(sx, sy) {
     let best = null;
-    let bd = TILE * 0.42;
+    let bd = Infinity;
+    const ppuK = H / (2 * Math.tan((camera.fov * Math.PI) / 360));
     for (const tr of trains) {
       for (let j = 0; j <= tr.wagons.length; j++) {
         const p = statePos(carState(tr, j));
-        const d = Math.hypot(p.x - wx, p.y - wy);
-        if (d < bd) { bd = d; best = tr; }
+        projV.set(p.x / TILE, p.z + 0.25, p.y / TILE);
+        const dc = camera.position.distanceTo(projV);
+        projV.project(camera);
+        const px = ((projV.x + 1) / 2) * W;
+        const py = ((1 - projV.y) / 2) * H;
+        const d = Math.hypot(px - sx, py - sy);
+        const r = (0.42 * ppuK) / dc;
+        if (d < r && d < bd) { bd = d; best = tr; }
       }
     }
     return best;
@@ -619,10 +865,13 @@
     { id: 'station', text: 'Haz que un tren pare en una estación', check: () => stats.stationStop },
     { id: 'switch', text: 'Haz pasar un tren por un desvío', check: () => stats.switchPass },
     { id: 'swtoggle', text: 'Cambia un desvío con la mano', check: () => stats.swToggle },
+    { id: 'climb', text: 'Sube un tren por una rampa', check: () => stats.climb },
     { id: 'cross', text: 'Construye un cruce', check: hasCross },
     { id: 'tunnel', text: 'Atraviesa un túnel', check: () => stats.tunnel },
     { id: 'long', text: 'Un tren largo: 5 vagones', prog: () => [maxWagons(), 5] },
+    { id: 'triple', text: 'Coloca un desvío triple', check: () => stats.triple },
     { id: 'village', text: 'Construye un pueblo de 4 casas', prog: () => [stats.pHouse, 4] },
+    { id: 'under', text: 'Pasa un tren por debajo de un puente', check: () => stats.under },
     { id: 'bigloop', text: 'Un circuito grande (24+ casillas)', check: () => stats.bigLoop },
     { id: 'two', text: 'Un tren visita 2 estaciones distintas', check: () => stats.twoStations },
     { id: 'flowers', text: 'Planta un jardín de 8 flores', prog: () => [stats.pFlowers, 8] },
@@ -680,11 +929,11 @@
     try {
       const data = {
         v: 1,
-        tiles: [...tiles.values()].map((t) => [t.x, t.y, t.segs, t.sw, t.station ? 1 : 0, t.tunnel ? 1 : 0]),
+        tiles: [...tiles.values()].map((t) => [t.x, t.y, t.segs, t.sw, t.station ? 1 : 0, t.tunnel ? 1 : 0, t.lv, t.ramp ? 1 : 0, t.bumper, t.j]),
         decor: [...decor.values()].map((d) => [d.x, d.y, d.type, d.v]),
         trains: trains.map((tr) => ({
           c: tr.color, w: tr.wagons, d: tr.dir, s: tr.speed,
-          tr: tr.trail.map((s) => [s.x, s.y, s.a, s.b, Math.round(s.t * 1000) / 1000]),
+          tr: tr.trail.map((s) => [s.x, s.y, s.a, s.b, Math.round(s.t * 1000) / 1000, s.l]),
         })),
         done: [...done], stats, cam, muted,
       };
@@ -702,13 +951,14 @@
       data = null;
     }
     if (!data || data.v !== 1) return false;
-    for (const [x, y, segs, sw, st, tu] of data.tiles) {
-      tiles.set(key(x, y), { x, y, segs, sw, station: !!st, tunnel: !!tu });
+    for (const [x, y, segs, sw, st, tu, lv, ramp, bumper, j] of data.tiles) {
+      const l = lv || 0;
+      tiles.set(tkey(x, y, l), { x, y, lv: l, segs, sw, station: !!st, tunnel: !!tu, ramp: !!ramp, bumper: bumper ?? null, j: j || 0 });
     }
     for (const [x, y, type, v] of data.decor) decor.set(key(x, y), { x, y, type, v });
     trains = data.trains.map((t) => ({
       color: t.c, wagons: t.w, dir: t.d, speed: t.s, acc: 0, stop: 0, smokeT: Math.random(),
-      trail: t.tr.map(([x, y, a, b, tt]) => ({ x, y, a, b, t: tt })),
+      trail: t.tr.map(([x, y, a, b, tt, l]) => ({ x, y, l: l || 0, a, b, t: tt })),
       seen: new Set(), visited: new Set(), lastSt: null,
     }));
     done = new Set(data.done || []);
@@ -720,7 +970,7 @@
 
   function placeDecor(x, y, type, silent) {
     const k = key(x, y);
-    if (tiles.has(k)) return false;
+    if (tilesAt(x, y).length) return false;
     const cur = decor.get(k);
     if (cur && cur.type === type) return false;
     decor.set(k, { x, y, type, v: rand(100000) });
@@ -741,7 +991,7 @@
     placeDecor(1, 0, 'flowers', true);
     placeDecor(-2, 0, 'flowers', true);
     placeDecor(5, 3, 'flowers', true);
-    makeTrain(0, -2);
+    makeTrain(getTile(0, -2, 0));
     cam.tx = 0.5;
     cam.tz = 0;
     cam.dist = window.innerWidth < 700 ? 17 : 13;
@@ -785,16 +1035,22 @@
   const trainObjs = new Map();
   const smokePool = [];
   let hover = null;
+  let hoverScreen = null;
 
   function tileSig(t) {
-    return t.segs.map((g) => g[0] + '' + g[1]).join('|') + (t.station ? 'S' : '') + (t.tunnel ? 'T' : '') + '@' + (multiSides(t).length ? t.sw : 0);
+    return [t.segs.map((g) => g[0] + '' + g[1]).join('|'), t.station, t.tunnel, t.ramp, t.bumper, t.j, multiSides(t).length ? t.sw : 0].join('/');
   }
 
-  function buildTile(t) {
+  const BUMPER_ROT = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
+
+  function buildTile(t, ghost) {
     const g = new THREE.Group();
-    g.position.set(t.x, 0, t.y);
+    g.position.set(t.x, t.lv * LH, t.y);
+    g.userData.tile = ghost ? null : t;
     t.segs.forEach((s, i) => {
-      const m = Models.trackPiece(s[0], s[1]);
+      const a = s[0];
+      const b = s[1];
+      const m = Models.trackPiece(a, b, { rise: t.ramp ? LH : 0, ja: !!(t.j & (1 << a)), jb: !!(t.j & (1 << b)) });
       m.position.y = i * 0.004;
       g.add(m);
     });
@@ -803,6 +1059,13 @@
       o.position.set(0.5, 0, 0.5);
       if (t.segs[0][0] % 2 === 0) o.rotation.y = Math.PI / 2;
       g.add(o);
+    }
+    if (t.bumper !== null && t.bumper !== undefined) {
+      const bmp = Models.bumper();
+      const s = t.bumper;
+      bmp.position.set(SP[s][0], 0, SP[s][1]);
+      bmp.rotation.y = BUMPER_ROT[s];
+      g.add(bmp);
     }
     for (const [s, c] of multiSides(t)) {
       const active = c[t.sw % c.length];
@@ -813,6 +1076,17 @@
         m.position.set(p.x, Models.TRACK_H + 0.02, p.y);
         g.add(m);
       }
+    }
+    const sides = new Set(t.segs.flat());
+    for (const s of sides) {
+      const hEnd = sideH(t, s) * LH;
+      if (hEnd <= 0 || t.j & (1 << s)) continue;
+      const pr = Models.pier(hEnd);
+      const inX = SP[s][0] + (0.5 - SP[s][0]) * 0.1;
+      const inZ = SP[s][1] + (0.5 - SP[s][1]) * 0.1;
+      pr.position.set(inX, -t.lv * LH, inZ);
+      if (s % 2 === 1) pr.rotation.y = Math.PI / 2;
+      g.add(pr);
     }
     return g;
   }
@@ -830,11 +1104,11 @@
     for (const [k, v] of src) {
       const sig = sigFn(v);
       const cur = objs.get(k);
-      if (cur && cur.sig === sig) continue;
+      if (cur && cur.sig === sig && cur.src === v) continue;
       if (cur) root.remove(cur.obj);
       const obj = build(v);
       root.add(obj);
-      objs.set(k, { sig, obj });
+      objs.set(k, { sig, obj, src: v });
     }
     for (const [k, c] of objs) {
       if (!src.has(k)) {
@@ -851,15 +1125,18 @@
         if (o) trainRoot.remove(o.group);
         const group = new THREE.Group();
         const cars = [Models.car('loco', tr.color, 0), ...tr.wagons.map((w) => Models.car(w.k, w.c, w.v))];
-        for (const c of cars) group.add(c);
+        for (const c of cars) {
+          c.rotation.order = 'YZX';
+          group.add(c);
+        }
         trainRoot.add(group);
         o = { group, cars, n: cars.length };
         trainObjs.set(tr, o);
       }
       o.cars.forEach((c, j) => {
         const p = statePos(carState(tr, j));
-        c.position.set(p.x / TILE, 0.075, p.y / TILE);
-        c.rotation.y = -p.h;
+        c.position.set(p.x / TILE, p.z + 0.075, p.y / TILE);
+        c.rotation.set(0, -p.h, p.slope);
       });
     }
     for (const [tr, o] of trainObjs) {
@@ -893,13 +1170,15 @@
   function render(dt) {
     cam.yaw += (cam.yawGoal - cam.yaw) * Math.min(1, dt * 8);
     updateCamera();
-    syncMap(tiles, tileObjs, trackRoot, tileSig, buildTile);
+    syncMap(tiles, tileObjs, trackRoot, tileSig, (t) => buildTile(t, false));
     syncMap(decor, decorObjs, decorRoot, (d) => d.type + d.v, buildDecor);
     syncTrains();
     syncParticles();
-    if (hover && tool !== 'hand') {
+    updateGhost();
+    const showMarker = hover && tool !== 'hand' && !(tool === 'track' && !piece.draw);
+    if (showMarker) {
       hoverMesh.visible = true;
-      hoverMesh.position.set(hover.x + 0.5, 0.13, hover.y + 0.5);
+      hoverMesh.position.set(hover.x + 0.5, (hover.lv || 0) * LH + 0.13, hover.y + 0.5);
       hoverMesh.material.color.set(tool === 'erase' ? '#e0533c' : '#ffffff');
     } else {
       hoverMesh.visible = false;
@@ -909,19 +1188,23 @@
 
   const TOOLS = [
     { id: 'hand', icon: '✋', label: 'Mano', hint: 'Arrastra para moverte · toca un tren para pitar o un desvío para cambiarlo · clic derecho / dos dedos para girar' },
-    { id: 'track', icon: '🛤️', label: 'Vías', hint: 'Arrastra para dibujar vías · toca una pieza para girarla' },
+    { id: 'track', icon: '🛤️', label: 'Vías', hint: '' },
     { id: 'train', icon: '🚂', label: 'Tren', hint: 'Toca una vía para poner un tren' },
     { id: 'wagon', icon: '🚃', label: 'Vagón', hint: 'Toca un tren para engancharle un vagón' },
     { id: 'station', icon: '🚉', label: 'Estación', hint: 'Toca una vía recta para poner (o quitar) una estación' },
-    { id: 'tunnel', icon: '⛰️', label: 'Túnel', hint: 'Toca una vía recta para poner (o quitar) un túnel' },
+    { id: 'tunnel', icon: '⛰️', label: 'Túnel', hint: 'Toca una vía recta en el suelo para poner (o quitar) un túnel' },
     { id: 'tree', icon: '🌳', label: 'Árbol', hint: 'Toca o arrastra sobre la hierba para plantar árboles' },
     { id: 'house', icon: '🏡', label: 'Casa', hint: 'Toca la hierba para construir una casita' },
     { id: 'flowers', icon: '🌷', label: 'Flores', hint: 'Toca o arrastra para plantar flores' },
-    { id: 'erase', icon: '🧽', label: 'Borrar', hint: 'Toca o arrastra para borrar vías, trenes y decoración' },
+    { id: 'erase', icon: '🧽', label: 'Borrar', hint: 'Toca o arrastra para borrar piezas, trenes y decoración' },
   ];
 
   const toolbarEl = document.getElementById('toolbar');
   const hintEl = document.getElementById('hint');
+  const piecesEl = document.getElementById('pieces');
+  const pieceListEl = document.getElementById('pieceList');
+  const pieceHintEl = document.getElementById('pieceHint');
+  const levelEl = document.getElementById('levelVal');
 
   TOOLS.forEach((t, i) => {
     const b = document.createElement('button');
@@ -933,11 +1216,83 @@
     toolbarEl.appendChild(b);
   });
 
+  function svgSeg(x, y, a, b, off) {
+    if (isStraight(a, b)) {
+      const p = SP[a];
+      const q = SP[b];
+      const nx = -(q[1] - p[1]) * off;
+      const ny = (q[0] - p[0]) * off;
+      return `M${x + p[0] + nx} ${y + p[1] + ny}L${x + q[0] + nx} ${y + q[1] + ny}`;
+    }
+    const c = CURVES[a * 4 + b];
+    const r = 0.5 + off;
+    const sx = x + c.cx + Math.cos(c.aa) * r;
+    const sy = y + c.cy + Math.sin(c.aa) * r;
+    const ex = x + c.cx + Math.cos(c.ab) * r;
+    const ey = y + c.cy + Math.sin(c.ab) * r;
+    return `M${sx} ${sy}A${r} ${r} 0 0 ${c.d > 0 ? 1 : 0} ${ex} ${ey}`;
+  }
+
+  function pieceSVG(def) {
+    if (def.draw) return '<span class="draw-ic">✏️</span>';
+    const plan = { cells: def.cells.map(([dx, dy, segs, extra]) => {
+      const [ox, oy] = rotOff(dx, dy, 1);
+      return { x: ox, y: oy, segs: segs.map((g) => [(g[0] + 1) % 4, (g[1] + 1) % 4]), extra: extra || {} };
+    }) };
+    const minX = Math.min(...plan.cells.map((c) => c.x));
+    const n = plan.cells.length;
+    let base = '';
+    let rails = '';
+    let extra = '';
+    for (const c of plan.cells) {
+      const x = c.x - minX;
+      for (const [a, b] of c.segs) {
+        base += svgSeg(x, 0, a, b, 0);
+        rails += svgSeg(x, 0, a, b, -0.15) + svgSeg(x, 0, a, b, 0.15);
+      }
+      if (c.extra.ramp) {
+        const upRight = c.segs[0][1] === 1;
+        extra += `<path d="${upRight ? 'M0.32 0.72L0.72 0.5L0.32 0.28' : 'M0.68 0.72L0.28 0.5L0.68 0.28'}" fill="none" stroke="#d6453a" stroke-width="0.09" stroke-linecap="round" stroke-linejoin="round"/>`;
+      }
+      if (c.extra.bumper !== undefined) {
+        extra += '<rect x="0.8" y="0.25" width="0.14" height="0.5" rx="0.04" fill="#d6453a"/>';
+      }
+    }
+    return `<svg viewBox="-0.05 -0.05 ${n + 0.1} 1.1" style="width:${18 + n * 24}px"><path d="${base}" fill="none" stroke="#bb8c55" stroke-width="0.64"/><path d="${base}" fill="none" stroke="#ecd09f" stroke-width="0.54"/><path d="${rails}" fill="none" stroke="#b07c46" stroke-width="0.06"/>${extra}</svg>`;
+  }
+
+  PIECE_DEFS.forEach((def) => {
+    const b = document.createElement('button');
+    b.className = 'piece';
+    b.dataset.piece = def.id;
+    b.innerHTML = `<span class="pic">${pieceSVG(def)}</span><span>${def.name}</span>`;
+    b.addEventListener('click', () => setPiece(def.id));
+    pieceListEl.appendChild(b);
+  });
+
+  function setPiece(id) {
+    piece = PIECE_DEFS.find((p) => p.id === id);
+    for (const b of pieceListEl.children) b.classList.toggle('active', b.dataset.piece === id);
+    pieceHintEl.textContent = piece.draw
+      ? 'Arrastra para dibujar vías · toca una pieza para girarla'
+      : 'Toca para colocar · ⟳ o R para girar · se engancha sola a las vías';
+    touchCell = null;
+    ghostSig = '';
+  }
+
+  document.getElementById('btnRotPiece').addEventListener('click', rotatePiece);
+  document.getElementById('btnLvDown').addEventListener('click', () => { manualLv = Math.max(0, manualLv - 1); levelEl.textContent = manualLv; sfx.click(); });
+  document.getElementById('btnLvUp').addEventListener('click', () => { manualLv = Math.min(MAX_LV - 1, manualLv + 1); levelEl.textContent = manualLv; sfx.click(); });
+
   function setTool(id) {
     tool = id;
     for (const b of toolbarEl.children) b.classList.toggle('active', b.dataset.tool === id);
-    hintEl.textContent = TOOLS.find((t) => t.id === id).hint;
+    const hint = TOOLS.find((t) => t.id === id).hint;
+    hintEl.textContent = hint;
+    hintEl.style.display = id === 'track' ? 'none' : '';
+    piecesEl.classList.toggle('open', id === 'track');
     canvas.classList.toggle('hand', id === 'hand');
+    touchCell = null;
   }
 
   const raycaster = new THREE.Raycaster();
@@ -959,129 +1314,175 @@
   };
   const cellOf = (w) => ({ x: Math.floor(w.x / TILE), y: Math.floor(w.y / TILE) });
 
+  function pickTile(sx, sy) {
+    ndc.set((sx / W) * 2 - 1, -(sy / H) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(trackRoot.children, true);
+    for (const h of hits) {
+      let o = h.object;
+      while (o && !o.userData.tile) o = o.parent;
+      if (o) return o.userData.tile;
+    }
+    return null;
+  }
+
+  function pickCell(sx, sy) {
+    const t = pickTile(sx, sy);
+    if (t) return { x: t.x, y: t.y, lv: t.lv, tile: t };
+    const w = toWorld(sx, sy);
+    if (!w) return null;
+    const c = cellOf(w);
+    return { x: c.x, y: c.y, lv: 0, tile: getTile(c.x, c.y, 0) || null };
+  }
+
   const pointers = new Map();
   let mode = null;
   let panStart = null;
   let pinch = null;
-  let lastW = null;
-  let trainW = null;
   let paintCell = null;
+  let lastScreen = null;
   let spaceHeld = false;
 
-  function toolDown(w) {
-    const c = cellOf(w);
-    lastW = w;
-    paintCell = c;
+  function toolDown(sx, sy, touch) {
+    lastScreen = { x: sx, y: sy };
+    const pc = pickCell(sx, sy);
+    if (!pc) return;
+    paintCell = pc;
     switch (tool) {
       case 'track':
-        drag = { cx: c.x, cy: c.y, prov: null, moved: false };
-        break;
+        if (piece.draw) {
+          const lv = pc.tile ? pc.tile.lv : 0;
+          drag = { cx: pc.x, cy: pc.y, lv, prov: null, moved: false, blocked: false, last: { x: sx, y: sy } };
+          return;
+        }
+        if (touch) {
+          const c = cellAtScreen(sx, sy, 0);
+          updateGhost();
+          const onGhost = touchCell && currentPlan && [c, cellAtScreen(sx, sy, currentPlan.lv)].some((q) => q && currentPlan.cells.some((cc) => cc.x === q.x && cc.y === q.y));
+          if (onGhost) {
+            updateGhost();
+            if (currentPlan) placePlan(currentPlan);
+            touchCell = null;
+          } else if (c) {
+            touchCell = c;
+            toast('Toca otra vez para colocar 👆');
+          }
+          return;
+        }
+        updateGhost();
+        if (currentPlan) placePlan(currentPlan);
+        return;
       case 'train': {
-        const t = getT(c.x, c.y);
-        if (!t) { toast('Pon el tren sobre una vía 🛤️'); return; }
-        const tr = makeTrain(c.x, c.y);
+        if (!pc.tile) { toast('Pon el tren sobre una vía 🛤️'); return; }
+        const tr = makeTrain(pc.tile);
         stats.pTrain++;
         sfx.toot();
         const p = locoChimney(tr);
-        puff(p.x, p.y, 6);
-        break;
+        puff(p.x, p.y, p.z, 6);
+        return;
       }
       case 'wagon': {
-        const tr = hitTrain(trainW.x, trainW.y);
+        const tr = hitTrain(sx, sy);
         if (tr) addWagon(tr);
         else toast('Toca un tren para engancharle un vagón 🚃');
-        break;
+        return;
       }
       case 'station':
       case 'tunnel': {
-        const t = getT(c.x, c.y);
-        if (!isSingleStraight(t)) { toast('Solo sobre una vía recta ➖'); return; }
+        const t = pc.tile;
+        if (!isSingleStraight(t) || t.ramp || t.bumper !== null) { toast('Solo sobre una vía recta ➖'); return; }
+        if (tool === 'tunnel' && t.lv > 0) { toast('Los túneles van en el suelo ⛰️'); return; }
         const prop = tool;
         const other = prop === 'station' ? 'tunnel' : 'station';
         t[prop] = !t[prop];
         if (t[prop]) t[other] = false;
         sfx.pop();
-        break;
+        return;
       }
       case 'tree':
       case 'house':
-      case 'flowers':
-        if (!placeDecor(c.x, c.y, tool) && tiles.has(key(c.x, c.y))) toast('Aquí hay una vía. ¡Mejor en la hierba! 🌱');
-        break;
+      case 'flowers': {
+        const g = toWorld(sx, sy);
+        if (!g) return;
+        const c = cellOf(g);
+        paintCell = c;
+        if (!placeDecor(c.x, c.y, tool) && tilesAt(c.x, c.y).length) toast('Aquí hay una vía. ¡Mejor en la hierba! 🌱');
+        return;
+      }
       case 'erase':
-        eraseAt(w);
-        break;
+        eraseAt(sx, sy);
+        return;
       default:
-        break;
     }
   }
 
-  function toolMove(w) {
+  function toolMove(sx, sy) {
+    lastScreen = { x: sx, y: sy };
     if (tool === 'track' && drag) {
-      const dx = w.x - lastW.x;
-      const dy = w.y - lastW.y;
-      const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (TILE * 0.25)));
+      const from = drag.last;
+      const dx = sx - from.x;
+      const dy = sy - from.y;
+      const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));
       for (let i = 1; i <= n; i++) {
-        const c = cellOf({ x: lastW.x + (dx * i) / n, y: lastW.y + (dy * i) / n });
-        dragTo(c.x, c.y, false);
+        const c = cellAtScreen(from.x + (dx * i) / n, from.y + (dy * i) / n, drag.lv);
+        if (c) dragTo(c.x, c.y, false);
       }
-    } else if (tool === 'tree' || tool === 'flowers' || tool === 'erase') {
-      const c = cellOf(w);
+      drag.last = { x: sx, y: sy };
+    } else if (tool === 'tree' || tool === 'flowers') {
+      const g = toWorld(sx, sy);
+      if (!g) return;
+      const c = cellOf(g);
       if (!paintCell || c.x !== paintCell.x || c.y !== paintCell.y) {
         paintCell = c;
-        if (tool === 'erase') eraseAt(w);
-        else placeDecor(c.x, c.y, tool);
+        placeDecor(c.x, c.y, tool);
+      }
+    } else if (tool === 'erase') {
+      const pc = pickCell(sx, sy);
+      if (pc && (!paintCell || pc.x !== paintCell.x || pc.y !== paintCell.y || pc.lv !== paintCell.lv)) {
+        paintCell = pc;
+        eraseAt(sx, sy);
       }
     }
-    lastW = w;
-  }
-
-  function finishDrag() {
-    const p = drag.prov;
-    if (!p) return;
-    const t = tiles.get(p.k);
-    if (!t || t.segs.length < 2) return;
-    const g = p.seg;
-    if (connectsBack(t.x, t.y, g[1])) return;
-    const sides = [...new Set(t.segs.filter((o) => o !== g).flat())].filter((s) => s !== g[0]);
-    if (!sides.length) return;
-    g[1] = sides.find((s) => s !== opp(g[0])) ?? sides[0];
-    tidy(t);
   }
 
   function toolUp() {
     if (tool === 'track' && drag) {
-      if (!drag.moved) clickTrack(drag.cx, drag.cy);
+      if (!drag.moved) clickTrack(drag.cx, drag.cy, drag.lv);
       else finishDrag();
       drag = null;
     }
     paintCell = null;
   }
 
-  function eraseAt(w) {
-    const tr = hitTrain(trainW.x, trainW.y);
+  function eraseAt(sx, sy) {
+    const tr = hitTrain(sx, sy);
     if (tr) { removeTrain(tr); sfx.puff(); return; }
-    const c = cellOf(w);
-    const k = key(c.x, c.y);
-    if (tiles.has(k) || decor.has(k)) {
-      tiles.delete(k);
+    const pc = pickCell(sx, sy);
+    if (!pc) return;
+    if (pc.tile) {
+      removeTile(pc.tile);
+      puff((pc.x + 0.5) * TILE, (pc.y + 0.5) * TILE, pc.lv * LH, 6, '#f3e3c3');
+      sfx.puff();
+      return;
+    }
+    const k = key(pc.x, pc.y);
+    if (decor.has(k)) {
       decor.delete(k);
-      puff((c.x + 0.5) * TILE, (c.y + 0.5) * TILE, 6, '#f3e3c3');
+      puff((pc.x + 0.5) * TILE, (pc.y + 0.5) * TILE, 0, 6, '#f3e3c3');
       sfx.puff();
     }
   }
 
-  function handClick(w) {
-    const tr = hitTrain(trainW.x, trainW.y);
+  function handClick(sx, sy) {
+    const tr = hitTrain(sx, sy);
     if (tr) {
       sfx.toot();
       stats.toot = true;
       const p = locoChimney(tr);
-      puff(p.x, p.y, 10);
+      puff(p.x, p.y, p.z + 0.3, 10);
       return;
     }
-    const c = cellOf(w);
-    const t = getT(c.x, c.y);
+    const t = pickTile(sx, sy);
     if (t && multiSides(t).length) toggleSwitch(t);
   }
 
@@ -1110,16 +1511,16 @@
       canvas.classList.add('panning');
       return;
     }
-    const w = toWorld(e.clientX, e.clientY);
-    if (!w) return;
-    trainW = toWorld(e.clientX, e.clientY, 0.25) || w;
     mode = 'tool';
-    toolDown(w);
+    toolDown(e.clientX, e.clientY, e.pointerType !== 'mouse');
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    const w = toWorld(e.clientX, e.clientY);
-    hover = e.pointerType === 'mouse' && w ? cellOf(w) : null;
+    if (e.pointerType === 'mouse') {
+      hoverScreen = { x: e.clientX, y: e.clientY };
+      const pc = pickCell(e.clientX, e.clientY);
+      hover = pc ? { x: pc.x, y: pc.y, lv: pc.lv } : null;
+    }
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (mode === 'pinch' && pointers.size >= 2) {
@@ -1149,9 +1550,8 @@
       cam.yaw = panStart.yaw - (e.clientX - panStart.x) * 0.006;
       cam.yawGoal = cam.yaw;
       cam.pitch = clamp(panStart.pitch + (e.clientY - panStart.y) * 0.004, 0.45, 1.45);
-    } else if (mode === 'tool' && w) {
-      trainW = toWorld(e.clientX, e.clientY, 0.25) || w;
-      toolMove(w);
+    } else if (mode === 'tool') {
+      toolMove(e.clientX, e.clientY);
     }
   });
 
@@ -1163,11 +1563,7 @@
       return;
     }
     if (mode === 'pan') {
-      if (panStart.click && panStart.moved < 6) {
-        trainW = toWorld(e.clientX, e.clientY, 0.25);
-        const w = toWorld(e.clientX, e.clientY);
-        if (w && trainW) handClick(w);
-      }
+      if (panStart.click && panStart.moved < 6) handClick(e.clientX, e.clientY);
       canvas.classList.remove('panning');
     } else if (mode === 'orbit') {
       canvas.classList.remove('panning');
@@ -1180,7 +1576,7 @@
 
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('pointerleave', () => { hover = null; });
+  canvas.addEventListener('pointerleave', () => { hover = null; hoverScreen = null; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener('wheel', (e) => {
@@ -1206,9 +1602,11 @@
       const t = TOOLS[(n + 9) % 10];
       if (t) setTool(t.id);
     }
-    if (e.key === 'p' || e.key === 'P') togglePause();
-    if (e.key === 'q' || e.key === 'Q') rotateView(-1);
-    if (e.key === 'e' || e.key === 'E') rotateView(1);
+    const k = e.key.toLowerCase();
+    if (k === 'p') togglePause();
+    if (k === 'q') rotateView(-1);
+    if (k === 'e') rotateView(1);
+    if (k === 'r') rotatePiece();
   });
   window.addEventListener('keyup', (e) => { if (e.code === 'Space') spaceHeld = false; });
 
@@ -1252,9 +1650,10 @@
 
   if (!load()) {
     starterWorld();
-    setTimeout(() => toast('¡Hola! 👋 Dibuja vías, pon trenes y relájate 🌿'), 600);
+    setTimeout(() => toast('¡Hola! 👋 Elige piezas de vía, pon trenes y relájate 🌿'), 600);
   }
   refreshSoundBtn();
+  setPiece('s1');
   setTool('track');
   renderTasks();
 

@@ -231,8 +231,7 @@
     return 0.93;
   }
 
-  function trackPath(a, b) {
-    const eps = 0.007;
+  function trackPath(a, b, ea, eb) {
     if (opp(a) === b) {
       const p = SP[a];
       const q = SP[b];
@@ -242,7 +241,7 @@
         n: 1,
         len: 1,
         at: (t) => {
-          const k = eps + (1 - 2 * eps) * t;
+          const k = ea + (1 - ea - eb) * t;
           return { x: p[0] + tx * k, z: p[1] + tz * k, tx, tz };
         },
       };
@@ -255,26 +254,31 @@
     while (d > Math.PI) d -= 2 * Math.PI;
     while (d < -Math.PI) d += 2 * Math.PI;
     const s = Math.sign(d);
-    const e = (eps / 0.5) * s;
+    const a0 = aa + (ea / 0.5) * s;
+    const a1 = ab - (eb / 0.5) * s;
     return {
       n: 16,
       len: Math.PI / 4,
       at: (t) => {
-        const an = aa + e + (d - 2 * e) * t;
+        const an = a0 + (a1 - a0) * t;
         return { x: cx + 0.5 * Math.cos(an), z: cz + 0.5 * Math.sin(an), tx: -Math.sin(an) * s, tz: Math.cos(an) * s };
       },
     };
   }
 
-  function sweep(path) {
+  function sweep(path, rise) {
     const pos = [];
     const uv = [];
     const col = [];
     const idx = [];
     const m = PROFILE.length;
     const frames = [];
-    for (let i = 0; i <= path.n; i++) frames.push(path.at(i / path.n));
-    const place = (f, p) => [f.x - f.tz * p[0], p[1], f.z + f.tx * p[0]];
+    for (let i = 0; i <= path.n; i++) {
+      const f = path.at(i / path.n);
+      f.y = rise * (i / path.n);
+      frames.push(f);
+    }
+    const place = (f, p) => [f.x - f.tz * p[0], p[1] + f.y, f.z + f.tx * p[0]];
     for (let k = 0; k < m; k++) {
       const p0 = PROFILE[k];
       const p1 = PROFILE[(k + 1) % m];
@@ -312,11 +316,50 @@
   }
 
   const trackGeoCache = new Map();
+  const EPS = 0.007;
 
-  function trackPiece(a, b) {
-    const k = Math.min(a, b) * 4 + Math.max(a, b);
-    if (!trackGeoCache.has(k)) trackGeoCache.set(k, sweep(trackPath(a, b)));
+  function trackPiece(a, b, opts) {
+    const o = opts || {};
+    const rise = o.rise || 0;
+    const ea = o.ja ? 0 : EPS;
+    const eb = o.jb ? 0 : EPS;
+    const k = [a, b, rise, ea, eb].join('_');
+    if (!trackGeoCache.has(k)) trackGeoCache.set(k, sweep(trackPath(a, b, ea, eb), rise));
     return mesh(trackGeoCache.get(k), trackMat);
+  }
+
+  const pierMat = wood('#f3dcae');
+
+  function pier(h) {
+    const g = new T.Group();
+    for (const x of [-0.36, 0.36]) g.add(box(0.06, h, 0.06, pierMat, x, h / 2, 0));
+    g.add(box(0.8, 0.05, 0.08, pierMat, 0, h - 0.025, 0));
+    return g;
+  }
+
+  function bumper() {
+    const g = new T.Group();
+    g.add(box(0.42, 0.13, 0.09, wood('#c9955c'), 0, 0.165, 0.06));
+    g.add(box(0.42, 0.03, 0.092, paint('#ffffff'), 0, 0.2, 0.06));
+    for (const x of [-0.13, 0.13]) {
+      g.add(cylZ(0.035, 0.08, paint('#d6453a'), x, 0.17, 0.13, 14));
+    }
+    return g;
+  }
+
+  const ghostOk = new T.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, roughness: 0.6, depthWrite: false });
+  const ghostBad = new T.MeshStandardMaterial({ color: '#ff6b57', transparent: true, opacity: 0.55, roughness: 0.6, depthWrite: false });
+
+  function ghostify(obj, ok) {
+    obj.traverse((m) => {
+      if (m.isMesh) {
+        m.material = ok ? ghostOk : ghostBad;
+        m.castShadow = false;
+        m.receiveShadow = false;
+        m.renderOrder = 5;
+      }
+    });
+    return obj;
   }
 
   function prism(halfW, h, depth, mat) {
@@ -552,6 +595,6 @@
   }
 
   window.Models = {
-    TRACK_H, trackPiece, station, tunnel, tree, house, flowers, car, peg, smoke, hoverMarker, ground, skyTex, seeded, shade,
+    TRACK_H, LH: 0.33, trackPiece, pier, bumper, ghostify, station, tunnel, tree, house, flowers, car, peg, smoke, hoverMarker, ground, skyTex, seeded, shade,
   };
 })();
