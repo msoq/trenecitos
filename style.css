@@ -248,3 +248,18 @@ li.next .txt { font-weight: 800; }
   .tool .ic { font-size: 21px; }
   .tool .key { display: none; }
 }
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(90, 60, 30, 0) 55%, rgba(90, 60, 30, .18) 100%);
+  z-index: 1;
+}
+
+@media (max-width: 520px) {
+  .brand { display: none; }
+  #top { right: 12px; }
+  .actions { flex-wrap: wrap; }
+}
