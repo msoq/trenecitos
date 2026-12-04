@@ -4,7 +4,7 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #cfe3b0;
+  background: #f7ae6b;
   font-family: Nunito, ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
   color: #5a3f26;
   -webkit-user-select: none;
@@ -254,7 +254,7 @@ body::after {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at center, rgba(90, 60, 30, 0) 55%, rgba(90, 60, 30, .18) 100%);
+  background: radial-gradient(ellipse at center, rgba(90, 60, 30, 0) 55%, rgba(140, 60, 20, .22) 100%);
   z-index: 1;
 }
 

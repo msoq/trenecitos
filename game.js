@@ -66,11 +66,11 @@
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  scene.background = Models.skyTex;
-  scene.fog = new THREE.Fog('#e6efd9', 20, 60);
+  scene.background = new THREE.Color('#f7ae6b');
+  scene.fog = new THREE.Fog('#f7ae6b', 20, 60);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
-  scene.add(new THREE.HemisphereLight('#fff7e8', '#8fb874', 0.75));
-  const sun = new THREE.DirectionalLight('#fff1d6', 0.85);
+  scene.add(new THREE.HemisphereLight('#fff1de', '#e8935a', 0.8));
+  const sun = new THREE.DirectionalLight('#ffe4c4', 0.8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
@@ -109,7 +109,6 @@
   let particles = [];
   const cam = { tx: 0.5, tz: 0, dist: 14, yaw: 0.5, yawGoal: 0.5, pitch: 0.95 };
   let stats = freshStats();
-  let done = new Set();
   let paused = false;
   let muted = false;
   let tool = 'track';
@@ -839,92 +838,6 @@
     }, 2600);
   }
 
-  function confetti() {
-    const box = document.getElementById('confetti');
-    const items = ['🍃', '✨', '🌼', '🍂', '⭐'];
-    for (let i = 0; i < 22; i++) {
-      const s = document.createElement('span');
-      s.textContent = pick(items);
-      s.style.left = Math.random() * 100 + 'vw';
-      s.style.animationDelay = Math.random() * 0.6 + 's';
-      s.style.fontSize = 16 + Math.random() * 14 + 'px';
-      box.appendChild(s);
-      setTimeout(() => s.remove(), 3400);
-    }
-  }
-
-  const countTiles = (pred) => { let n = 0; for (const t of tiles.values()) if (pred(t)) n++; return n; };
-  const maxWagons = () => trains.reduce((m, t) => Math.max(m, t.wagons.length), 0);
-  const hasCross = () => countTiles((t) => t.segs.filter((g) => isStraight(g[0], g[1])).length >= 2) > 0;
-
-  const TASKS = [
-    { id: 'track', text: 'Coloca 12 piezas de vía', prog: () => [stats.pTrack, 12] },
-    { id: 'toot', text: 'Toca el silbato (✋ Mano sobre un tren)', check: () => stats.toot },
-    { id: 'train', text: 'Pon un tren nuevo en las vías', prog: () => [stats.pTrain, 1] },
-    { id: 'trees', text: 'Planta 6 árboles', prog: () => [stats.pTree, 6] },
-    { id: 'station', text: 'Haz que un tren pare en una estación', check: () => stats.stationStop },
-    { id: 'switch', text: 'Haz pasar un tren por un desvío', check: () => stats.switchPass },
-    { id: 'swtoggle', text: 'Cambia un desvío con la mano', check: () => stats.swToggle },
-    { id: 'climb', text: 'Sube un tren por una rampa', check: () => stats.climb },
-    { id: 'cross', text: 'Construye un cruce', check: hasCross },
-    { id: 'tunnel', text: 'Atraviesa un túnel', check: () => stats.tunnel },
-    { id: 'long', text: 'Un tren largo: 5 vagones', prog: () => [maxWagons(), 5] },
-    { id: 'triple', text: 'Coloca un desvío triple', check: () => stats.triple },
-    { id: 'village', text: 'Construye un pueblo de 4 casas', prog: () => [stats.pHouse, 4] },
-    { id: 'under', text: 'Pasa un tren por debajo de un puente', check: () => stats.under },
-    { id: 'bigloop', text: 'Un circuito grande (24+ casillas)', check: () => stats.bigLoop },
-    { id: 'two', text: 'Un tren visita 2 estaciones distintas', check: () => stats.twoStations },
-    { id: 'flowers', text: 'Planta un jardín de 8 flores', prog: () => [stats.pFlowers, 8] },
-    { id: 'three', text: 'Tres trenes a la vez', prog: () => [trains.length, 3] },
-    { id: 'dist', text: 'Recorre 500 casillas en total', prog: () => [Math.floor(stats.dist), 500] },
-  ];
-
-  const taskListEl = document.getElementById('taskList');
-  const taskCountEl = document.getElementById('taskCount');
-  let lastTaskHtml = '';
-
-  function renderTasks() {
-    let html = '';
-    let nextMarked = false;
-    for (const t of TASKS) {
-      const isDone = done.has(t.id);
-      let cls = isDone ? 'done' : '';
-      if (!isDone && !nextMarked) { cls = 'next'; nextMarked = true; }
-      let prog = '';
-      if (t.prog && !isDone) {
-        const [c, m] = t.prog();
-        prog = `<span class="prog">${Math.min(c, m)}/${m}</span>`;
-      }
-      html += `<li class="${cls}"><span class="chk">${isDone ? '✓' : ''}</span><span class="txt">${t.text}</span>${prog}</li>`;
-    }
-    if (html !== lastTaskHtml) {
-      taskListEl.innerHTML = html;
-      lastTaskHtml = html;
-    }
-    taskCountEl.textContent = `${done.size}/${TASKS.length}`;
-  }
-
-  function checkTasks() {
-    for (const t of TASKS) {
-      if (done.has(t.id)) continue;
-      let ok;
-      if (t.prog) {
-        const [c, m] = t.prog();
-        ok = c >= m;
-      } else {
-        ok = t.check();
-      }
-      if (ok) {
-        done.add(t.id);
-        toast('✨ ¡Tarea completada! ' + t.text);
-        sfx.chime();
-        confetti();
-        if (done.size === TASKS.length) toast('🎉 ¡Todas las tareas hechas! Sigue jugando tranquilamente 🌿');
-      }
-    }
-    renderTasks();
-  }
-
   function save() {
     try {
       const data = {
@@ -935,7 +848,7 @@
           c: tr.color, w: tr.wagons, d: tr.dir, s: tr.speed,
           tr: tr.trail.map((s) => [s.x, s.y, s.a, s.b, Math.round(s.t * 1000) / 1000, s.l]),
         })),
-        done: [...done], stats, cam, muted,
+        stats, cam, muted,
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     } catch (err) {
@@ -961,7 +874,6 @@
       trail: t.tr.map(([x, y, a, b, tt, l]) => ({ x, y, l: l || 0, a, b, t: tt })),
       seen: new Set(), visited: new Set(), lastSt: null,
     }));
-    done = new Set(data.done || []);
     stats = Object.assign(freshStats(), data.stats || {});
     if (data.cam && data.cam.dist) Object.assign(cam, data.cam);
     muted = !!data.muted;
@@ -1187,23 +1099,21 @@
   }
 
   const TOOLS = [
-    { id: 'hand', icon: '✋', label: 'Mano', hint: 'Arrastra para moverte · toca un tren para pitar o un desvío para cambiarlo · clic derecho / dos dedos para girar' },
-    { id: 'track', icon: '🛤️', label: 'Vías', hint: '' },
-    { id: 'train', icon: '🚂', label: 'Tren', hint: 'Toca una vía para poner un tren' },
-    { id: 'wagon', icon: '🚃', label: 'Vagón', hint: 'Toca un tren para engancharle un vagón' },
-    { id: 'station', icon: '🚉', label: 'Estación', hint: 'Toca una vía recta para poner (o quitar) una estación' },
-    { id: 'tunnel', icon: '⛰️', label: 'Túnel', hint: 'Toca una vía recta en el suelo para poner (o quitar) un túnel' },
-    { id: 'tree', icon: '🌳', label: 'Árbol', hint: 'Toca o arrastra sobre la hierba para plantar árboles' },
-    { id: 'house', icon: '🏡', label: 'Casa', hint: 'Toca la hierba para construir una casita' },
-    { id: 'flowers', icon: '🌷', label: 'Flores', hint: 'Toca o arrastra para plantar flores' },
-    { id: 'erase', icon: '🧽', label: 'Borrar', hint: 'Toca o arrastra para borrar piezas, trenes y decoración' },
+    { id: 'hand', icon: '✋', label: 'Mano' },
+    { id: 'track', icon: '🛤️', label: 'Vías' },
+    { id: 'train', icon: '🚂', label: 'Tren' },
+    { id: 'wagon', icon: '🚃', label: 'Vagón' },
+    { id: 'station', icon: '🚉', label: 'Estación' },
+    { id: 'tunnel', icon: '⛰️', label: 'Túnel' },
+    { id: 'tree', icon: '🌳', label: 'Árbol' },
+    { id: 'house', icon: '🏡', label: 'Casa' },
+    { id: 'flowers', icon: '🌷', label: 'Flores' },
+    { id: 'erase', icon: '🧽', label: 'Borrar' },
   ];
 
   const toolbarEl = document.getElementById('toolbar');
-  const hintEl = document.getElementById('hint');
   const piecesEl = document.getElementById('pieces');
   const pieceListEl = document.getElementById('pieceList');
-  const pieceHintEl = document.getElementById('pieceHint');
   const levelEl = document.getElementById('levelVal');
 
   TOOLS.forEach((t, i) => {
@@ -1273,9 +1183,6 @@
   function setPiece(id) {
     piece = PIECE_DEFS.find((p) => p.id === id);
     for (const b of pieceListEl.children) b.classList.toggle('active', b.dataset.piece === id);
-    pieceHintEl.textContent = piece.draw
-      ? 'Arrastra para dibujar vías · toca una pieza para girarla'
-      : 'Toca para colocar · ⟳ o R para girar · se engancha sola a las vías';
     touchCell = null;
     ghostSig = '';
   }
@@ -1287,9 +1194,6 @@
   function setTool(id) {
     tool = id;
     for (const b of toolbarEl.children) b.classList.toggle('active', b.dataset.tool === id);
-    const hint = TOOLS.find((t) => t.id === id).hint;
-    hintEl.textContent = hint;
-    hintEl.style.display = id === 'track' ? 'none' : '';
     piecesEl.classList.toggle('open', id === 'track');
     canvas.classList.toggle('hand', id === 'hand');
     touchCell = null;
@@ -1406,7 +1310,7 @@
         if (!g) return;
         const c = cellOf(g);
         paintCell = c;
-        if (!placeDecor(c.x, c.y, tool) && tilesAt(c.x, c.y).length) toast('Aquí hay una vía. ¡Mejor en la hierba! 🌱');
+        if (!placeDecor(c.x, c.y, tool) && tilesAt(c.x, c.y).length) toast('Aquí hay una vía 🛤️');
         return;
       }
       case 'erase':
@@ -1641,24 +1545,16 @@
     window.location.reload();
   });
 
-  const tasksEl = document.getElementById('tasks');
-  document.getElementById('tasksHead').addEventListener('click', () => tasksEl.classList.toggle('collapsed'));
-  if (window.innerWidth < 760) tasksEl.classList.add('collapsed');
 
   window.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   window.addEventListener('beforeunload', save);
 
-  if (!load()) {
-    starterWorld();
-    setTimeout(() => toast('¡Hola! 👋 Elige piezas de vía, pon trenes y relájate 🌿'), 600);
-  }
+  if (!load()) starterWorld();
   refreshSoundBtn();
   setPiece('s1');
   setTool('track');
-  renderTasks();
 
   let last = performance.now();
-  let taskT = 0;
   let saveT = 0;
 
   function frame(now) {
@@ -1682,8 +1578,6 @@
       p.a -= p.da * dt;
     }
     particles = particles.filter((p) => p.a > 0);
-    taskT += dt;
-    if (taskT > 0.5) { taskT = 0; checkTasks(); }
     saveT += dt;
     if (saveT > 4) { saveT = 0; save(); }
     render(dt);

@@ -93,13 +93,13 @@
   });
 
   const grassTex = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#a9d087';
+    g.fillStyle = '#ef9f58';
     g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 40; i++) {
       const x = rnd() * w;
       const y = rnd() * h;
-      const r = 30 + rnd() * 80;
-      const col = rnd() < 0.5 ? 'rgba(130,185,100,.28)' : 'rgba(190,220,145,.28)';
+      const r = 40 + rnd() * 90;
+      const col = rnd() < 0.5 ? 'rgba(226,132,62,.22)' : 'rgba(255,190,120,.22)';
       for (const dx of [-w, 0, w]) {
         for (const dy of [-h, 0, h]) {
           const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
@@ -110,28 +110,28 @@
         }
       }
     }
-    for (let i = 0; i < 9000; i++) {
-      g.fillStyle = rnd() < 0.5 ? `rgba(105,160,78,${0.2 + rnd() * 0.3})` : `rgba(205,232,165,${0.2 + rnd() * 0.3})`;
+    for (let i = 0; i < 16000; i++) {
+      g.fillStyle = rnd() < 0.5 ? `rgba(205,112,48,${0.15 + rnd() * 0.25})` : `rgba(255,205,150,${0.15 + rnd() * 0.25})`;
       g.fillRect(rnd() * w, rnd() * h, 1.5, 1.5);
     }
     g.lineCap = 'round';
-    for (let i = 0; i < 1600; i++) {
+    for (let i = 0; i < 2200; i++) {
       const x = rnd() * w;
       const y = rnd() * h;
-      const len = 4 + rnd() * 8;
-      const a = -Math.PI / 2 + (rnd() - 0.5) * 1;
-      g.strokeStyle = rnd() < 0.6 ? `rgba(92,148,66,${0.3 + rnd() * 0.35})` : 'rgba(195,228,150,.45)';
-      g.lineWidth = 1 + rnd();
+      const len = 2 + rnd() * 4;
+      const a = rnd() * Math.PI * 2;
+      g.strokeStyle = rnd() < 0.5 ? 'rgba(214,118,52,.35)' : 'rgba(255,200,140,.35)';
+      g.lineWidth = 1;
       g.beginPath();
       g.moveTo(x, y);
       g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
       g.stroke();
     }
-    g.fillStyle = 'rgba(70,110,50,.25)';
+    g.fillStyle = 'rgba(190,100,40,.18)';
     for (let x = 0; x <= w; x += 128) {
       for (let y = 0; y <= h; y += 128) {
         g.beginPath();
-        g.arc(x, y, 3.5, 0, Math.PI * 2);
+        g.arc(x, y, 3, 0, Math.PI * 2);
         g.fill();
       }
     }

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Trenecitos · trenes de madera</title>
-<meta name="description" content="Un sandbox tranquilo de trenes de madera: dibuja vías, pon trenes, planta árboles y completa pequeñas tareas.">
-<meta name="theme-color" content="#cfe3b0">
+<meta name="description" content="Un sandbox tranquilo de trenes de madera: dibuja vías, pon trenes, en una habitación naranja infinita.">
+<meta name="theme-color" content="#f7ae6b">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚂</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +16,6 @@
 <canvas id="c"></canvas>
 
 <header id="top">
-  <div class="brand">🚂 Trenecitos</div>
   <div class="actions">
     <button id="btnPause" class="icon-btn" title="Pausar trenes">⏸️</button>
     <button id="btnSound" class="icon-btn" title="Sonido">🔊</button>
@@ -27,15 +26,6 @@
   </div>
 </header>
 
-<aside id="tasks">
-  <button id="tasksHead" type="button">
-    <span>📋 Tareas</span>
-    <span id="taskCount"></span>
-  </button>
-  <ul id="taskList"></ul>
-</aside>
-
-<div id="hint"></div>
 <section id="pieces">
   <div id="pieceList"></div>
   <div class="piece-ctrl">
@@ -49,11 +39,9 @@
       </div>
     </div>
   </div>
-  <div id="pieceHint"></div>
 </section>
 <nav id="toolbar"></nav>
 <div id="toast"></div>
-<div id="confetti"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
 <script src="models.js"></script>

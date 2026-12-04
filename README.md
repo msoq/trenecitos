@@ -1,6 +1,6 @@
 # 🚂 Trenecitos
 
-Sandbox tranquilo de trenes de madera en 3D (Three.js). Dibuja vías, pon trenes, planta árboles y completa pequeñas tareas.
+Sandbox tranquilo de trenes de madera en 3D (Three.js), en una habitación naranja infinita. Sin tareas ni tutorial: solo vías, trenes y calma.
 
 Sin dependencias ni build: abre `index.html`. El mundo se guarda en `localStorage`.
 
