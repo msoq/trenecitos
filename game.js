@@ -11,7 +11,7 @@
   const SPEED = 1.6;
   const MAX_LV = 6;
   const LH = Models.LH;
-  const SAVE_KEY = 'trenecitos-v1';
+  const SAVE_KEY = 'trenecitos-v2';
   const COLORS = ['#d9534f', '#4a7fc1', '#4f9d69', '#f0b93a', '#9b72cf', '#ef8a3c', '#3fa7a3'];
   const WAGON_TYPES = ['box', 'logs', 'pass', 'cargo'];
   const PIECES = [[3, 1], [0, 2], [0, 1], [1, 2], [2, 3], [3, 0]];
@@ -897,12 +897,6 @@
 
   function starterWorld() {
     buildPath([[-3, -2], [3, -2], [3, 1], [-3, 1], [-3, -2]]);
-    const trees = [[-5, -4], [-6, 0], [-4, 3], [1, 4], [5, -3], [6, 1], [2, -5], [-1, -5], [4, 4]];
-    for (const [x, y] of trees) placeDecor(x, y, 'tree', true);
-    placeDecor(-1, -1, 'house', true);
-    placeDecor(1, 0, 'flowers', true);
-    placeDecor(-2, 0, 'flowers', true);
-    placeDecor(5, 3, 'flowers', true);
     makeTrain(getTile(0, -2, 0));
     cam.tx = 0.5;
     cam.tz = 0;
@@ -926,7 +920,7 @@
     camera.position.set(cam.tx + Math.sin(cam.yaw) * cp * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * cp * cam.dist);
     camera.lookAt(cam.tx, 0, cam.tz);
     camera.updateMatrixWorld();
-    groundMesh.position.set(Math.round(cam.tx / 4) * 4, 0, Math.round(cam.tz / 4) * 4);
+    groundMesh.position.set(Math.round(cam.tx / 8) * 8, 0, Math.round(cam.tz / 8) * 8);
     sun.position.set(cam.tx + 5, 12, cam.tz + 3);
     sun.target.position.set(cam.tx, 0, cam.tz);
     const e = Math.max(8, cam.dist * 0.9);
@@ -1098,17 +1092,40 @@
     renderer.render(scene, camera);
   }
 
+  const ico = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const ICONS = {
+    hand: ico('<path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V11M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V5.5a1.5 1.5 0 0 1 3 0V12M17 12V8.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7l-2.7-3.9a1.6 1.6 0 0 1 2.6-1.8L8 14"/>'),
+    track: ico('<path d="M8 3L6 21M16 3l2 18M6.4 7h11.2M5.9 12h12.2M5.3 17h13.4"/>'),
+    train: ico('<path d="M3 16v-5h10V6h7v10Z"/><path d="M6 11V7.5h3V11M15.5 9h2.5"/><circle cx="7" cy="18.5" r="2"/><circle cx="16.5" cy="18.5" r="2"/>'),
+    wagon: ico('<rect x="3.5" y="6.5" width="17" height="9.5" rx="1.5"/><path d="M7 10h3M14 10h3M1.5 14h2M20.5 14h2"/><circle cx="7.5" cy="18.5" r="2"/><circle cx="16.5" cy="18.5" r="2"/>'),
+    station: ico('<path d="M2.5 9.5L12 4l9.5 5.5M5 9.5V20M19 9.5V20M3 20h18"/><circle cx="12" cy="13" r="2.4"/><path d="M12 11.8V13l.8.6"/>'),
+    tunnel: ico('<path d="M2 20L8.5 7.5l3 4 3.5-6L22 20Z"/><path d="M9 20v-2.5a3 3 0 0 1 6 0V20"/>'),
+    tree: ico('<path d="M12 3a6 6 0 0 1 4.3 10.2A6 6 0 0 1 7.7 13.2 6 6 0 0 1 12 3Z"/><path d="M12 9v12M9 21h6M12 13l2.5-2"/>'),
+    house: ico('<path d="M3.5 11L12 4l8.5 7M6 9v11h12V9"/><path d="M10 20v-5h4v5"/>'),
+    flowers: ico('<circle cx="12" cy="7.5" r="1.6"/><path d="M12 3.6a2 2 0 0 1 0 2.3M15.9 7.5a2 2 0 0 1-2.3 0M12 11.4a2 2 0 0 1 0-2.3M8.1 7.5a2 2 0 0 1 2.3 0"/><circle cx="12" cy="7.5" r="4"/><path d="M12 11.5V21M12 17c-2.8 0-4.3-1.6-4.5-3.5 2.4 0 4.2 1.2 4.5 3.5ZM12 19c2.6 0 4-1.4 4.2-3.2-2.3 0-3.9 1-4.2 3.2Z"/>'),
+    erase: ico('<path d="M4.5 16.5L14.5 6.5a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 20H8Z"/><path d="M9.5 11.5l5 5M11 20h9"/>'),
+    pause: ico('<path d="M9 5.5v13M15 5.5v13"/>'),
+    play: ico('<path d="M8 5.5l11 6.5-11 6.5Z"/>'),
+    sound: ico('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
+    mute: ico('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>'),
+    rotL: ico('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/>'),
+    rotR: ico('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/>'),
+    center: ico('<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>'),
+    reset: ico('<path d="M5 8h14l-1.2 12a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3Z"/><path d="M3.5 8h17M9 8V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V8"/>'),
+    draw: ico('<path d="M4 20l1-4.2L16 4.8a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19Z"/><path d="M14 6.8l3.2 3.2M4 20h5"/>'),
+  };
+
   const TOOLS = [
-    { id: 'hand', icon: '✋', label: 'Mano' },
-    { id: 'track', icon: '🛤️', label: 'Vías' },
-    { id: 'train', icon: '🚂', label: 'Tren' },
-    { id: 'wagon', icon: '🚃', label: 'Vagón' },
-    { id: 'station', icon: '🚉', label: 'Estación' },
-    { id: 'tunnel', icon: '⛰️', label: 'Túnel' },
-    { id: 'tree', icon: '🌳', label: 'Árbol' },
-    { id: 'house', icon: '🏡', label: 'Casa' },
-    { id: 'flowers', icon: '🌷', label: 'Flores' },
-    { id: 'erase', icon: '🧽', label: 'Borrar' },
+    { id: 'hand', label: 'Mano' },
+    { id: 'track', label: 'Vías' },
+    { id: 'train', label: 'Tren' },
+    { id: 'wagon', label: 'Vagón' },
+    { id: 'station', label: 'Estación' },
+    { id: 'tunnel', label: 'Túnel' },
+    { id: 'tree', label: 'Árbol' },
+    { id: 'house', label: 'Casa' },
+    { id: 'flowers', label: 'Flores' },
+    { id: 'erase', label: 'Borrar' },
   ];
 
   const toolbarEl = document.getElementById('toolbar');
@@ -1121,7 +1138,7 @@
     b.className = 'tool';
     b.dataset.tool = t.id;
     b.title = t.label + ' (' + ((i + 1) % 10) + ')';
-    b.innerHTML = `<span class="ic">${t.icon}</span><span>${t.label}</span><span class="key">${(i + 1) % 10}</span>`;
+    b.innerHTML = `<span class="ic">${ICONS[t.id]}</span><span class="lbl">${t.label}</span>`;
     b.addEventListener('click', () => setTool(t.id));
     toolbarEl.appendChild(b);
   });
@@ -1144,7 +1161,7 @@
   }
 
   function pieceSVG(def) {
-    if (def.draw) return '<span class="draw-ic">✏️</span>';
+    if (def.draw) return `<span class="draw-ic">${ICONS.draw}</span>`;
     const plan = { cells: def.cells.map(([dx, dy, segs, extra]) => {
       const [ox, oy] = rotOff(dx, dy, 1);
       return { x: ox, y: oy, segs: segs.map((g) => [(g[0] + 1) % 4, (g[1] + 1) % 4]), extra: extra || {} };
@@ -1162,13 +1179,13 @@
       }
       if (c.extra.ramp) {
         const upRight = c.segs[0][1] === 1;
-        extra += `<path d="${upRight ? 'M0.32 0.72L0.72 0.5L0.32 0.28' : 'M0.68 0.72L0.28 0.5L0.68 0.28'}" fill="none" stroke="#d6453a" stroke-width="0.09" stroke-linecap="round" stroke-linejoin="round"/>`;
+        extra += `<path d="${upRight ? 'M0.32 0.72L0.72 0.5L0.32 0.28' : 'M0.68 0.72L0.28 0.5L0.68 0.28'}" fill="none" stroke="#e0662f" stroke-width="0.09" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
       if (c.extra.bumper !== undefined) {
-        extra += '<rect x="0.8" y="0.25" width="0.14" height="0.5" rx="0.04" fill="#d6453a"/>';
+        extra += '<rect x="0.8" y="0.25" width="0.14" height="0.5" rx="0.04" fill="#e0662f"/>';
       }
     }
-    return `<svg viewBox="-0.05 -0.05 ${n + 0.1} 1.1" style="width:${18 + n * 24}px"><path d="${base}" fill="none" stroke="#bb8c55" stroke-width="0.64"/><path d="${base}" fill="none" stroke="#ecd09f" stroke-width="0.54"/><path d="${rails}" fill="none" stroke="#b07c46" stroke-width="0.06"/>${extra}</svg>`;
+    return `<svg viewBox="-0.05 -0.05 ${n + 0.1} 1.1" style="width:${18 + n * 24}px"><path d="${base}" fill="none" stroke="#c9a06c" stroke-width="0.62"/><path d="${base}" fill="none" stroke="#f1dbb3" stroke-width="0.54"/><path d="${rails}" fill="none" stroke="#a87a4c" stroke-width="0.07" stroke-linecap="round"/>${extra}</svg>`;
   }
 
   PIECE_DEFS.forEach((def) => {
@@ -1522,15 +1539,17 @@
 
   function togglePause() {
     paused = !paused;
-    btnPause.textContent = paused ? '▶️' : '⏸️';
+    btnPause.innerHTML = paused ? ICONS.play : ICONS.pause;
     btnPause.title = paused ? 'Seguir' : 'Pausar trenes';
   }
 
   function refreshSoundBtn() {
-    btnSound.textContent = muted ? '🔈' : '🔊';
+    btnSound.innerHTML = muted ? ICONS.mute : ICONS.sound;
     btnSound.classList.toggle('off', muted);
   }
 
+  btnPause.innerHTML = ICONS.pause;
+  for (const [id, ic] of [['btnRotL', 'rotL'], ['btnRotR', 'rotR'], ['btnCenter', 'center'], ['btnReset', 'reset'], ['btnRotPiece', 'rotR']]) document.getElementById(id).innerHTML = ICONS[ic];
   btnPause.addEventListener('click', togglePause);
   btnSound.addEventListener('click', () => {
     muted = !muted;

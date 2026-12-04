@@ -54,32 +54,67 @@
     }
   }
 
-  const woodTex = canvasTex(512, 128, (g, w, h) => {
+  function tileNoise(size, cells, seedFn) {
+    const v = new Float32Array(cells * cells);
+    for (let i = 0; i < v.length; i++) v[i] = seedFn();
+    const out = new Float32Array(size * size);
+    const sm = (t) => t * t * (3 - 2 * t);
+    for (let y = 0; y < size; y++) {
+      const fy = (y / size) * cells;
+      const y0 = Math.floor(fy);
+      const ty = sm(fy - y0);
+      const r0 = (y0 % cells) * cells;
+      const r1 = ((y0 + 1) % cells) * cells;
+      for (let x = 0; x < size; x++) {
+        const fx = (x / size) * cells;
+        const x0 = Math.floor(fx);
+        const tx = sm(fx - x0);
+        const c0 = x0 % cells;
+        const c1 = (x0 + 1) % cells;
+        const top = v[r0 + c0] + (v[r0 + c1] - v[r0 + c0]) * tx;
+        const bot = v[r1 + c0] + (v[r1 + c1] - v[r1 + c0]) * tx;
+        out[y * size + x] = top + (bot - top) * ty;
+      }
+    }
+    return out;
+  }
+
+  function woodDraw(g, w, h, light, dark) {
     const grd = g.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, '#efd3a2');
-    grd.addColorStop(0.5, '#e8c690');
-    grd.addColorStop(1, '#efd3a2');
+    grd.addColorStop(0, light);
+    grd.addColorStop(0.5, dark);
+    grd.addColorStop(1, light);
     g.fillStyle = grd;
     g.fillRect(0, 0, w, h);
-    grain(g, w, h, 80, '160,105,55', 0.05, 0.2);
-    for (let i = 0; i < 1200; i++) {
-      g.fillStyle = `rgba(120,80,40,${rnd() * 0.08})`;
-      g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1);
-    }
-    const kx = 100 + rnd() * 300;
-    const ky = 30 + rnd() * 60;
-    for (let r = 10; r > 1; r -= 2) {
-      g.strokeStyle = `rgba(140,90,45,${0.12 + (10 - r) * 0.02})`;
+    for (let i = 0; i < 10; i++) {
+      const y = rnd() * h;
+      const hh = 6 + rnd() * 26;
+      g.fillStyle = rnd() < 0.5 ? `rgba(196,140,80,${0.05 + rnd() * 0.07})` : `rgba(255,240,215,${0.06 + rnd() * 0.08})`;
       g.beginPath();
-      g.ellipse(kx, ky, r * 1.8, r * 0.6, 0, 0, Math.PI * 2);
-      g.stroke();
+      g.moveTo(0, y);
+      for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(x / w * Math.PI * 2 + i) * 3);
+      for (let x = w; x >= 0; x -= 16) g.lineTo(x, y + hh + Math.sin(x / w * Math.PI * 4 + i) * 3);
+      g.fill();
     }
-  });
+    grain(g, w, h, 170, '150,98,52', 0.035, 0.14);
+    grain(g, w, h, 50, '255,246,228', 0.05, 0.16);
+    for (let i = 0; i < 5000; i++) {
+      g.fillStyle = `rgba(110,68,32,${rnd() * 0.13})`;
+      g.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 7, 0.8);
+    }
+    for (let i = 0; i < 380; i++) {
+      g.fillStyle = `rgba(165,105,55,${0.08 + rnd() * 0.12})`;
+      g.beginPath();
+      g.ellipse(rnd() * w, rnd() * h, 1.5 + rnd() * 3.5, 0.6 + rnd() * 0.5, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  const woodTex = canvasTex(1024, 256, (g, w, h) => woodDraw(g, w, h, '#f4dfb8', '#ecd0a0'));
 
   const darkWoodTex = canvasTex(256, 64, (g, w, h) => {
-    g.fillStyle = '#9a6a3f';
-    g.fillRect(0, 0, w, h);
-    grain(g, w, h, 40, '70,40,20', 0.1, 0.3);
+    woodDraw(g, w, h, '#a5734a', '#93633c');
+    grain(g, w, h, 30, '70,40,20', 0.08, 0.22);
   });
 
   const paintTex = canvasTex(256, 256, (g, w, h) => {
@@ -92,46 +127,47 @@
     }
   });
 
-  const grassTex = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#ef9f58';
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 40; i++) {
+  const grassTex = canvasTex(1024, 1024, (g, w, h) => {
+    const n1 = tileNoise(w, 4, rnd);
+    const n2 = tileNoise(w, 16, rnd);
+    const n3 = tileNoise(w, 128, rnd);
+    const img = g.createImageData(w, h);
+    const d = img.data;
+    for (let i = 0; i < w * h; i++) {
+      const t = (n1[i] - 0.5) * 0.5 + (n2[i] - 0.5) * 0.3 + (n3[i] - 0.5) * 0.35 + (rnd() - 0.5) * 0.22;
+      d[i * 4] = 240 + t * 30;
+      d[i * 4 + 1] = 158 + t * 36;
+      d[i * 4 + 2] = 92 + t * 34;
+      d[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    g.lineCap = 'round';
+    for (let i = 0; i < 9000; i++) {
       const x = rnd() * w;
       const y = rnd() * h;
-      const r = 40 + rnd() * 90;
-      const col = rnd() < 0.5 ? 'rgba(226,132,62,.22)' : 'rgba(255,190,120,.22)';
+      const len = 2 + rnd() * 6;
+      const a = rnd() * Math.PI * 2;
+      const c = Math.cos(a) * len;
+      const sn = Math.sin(a) * len;
+      g.strokeStyle = rnd() < 0.55 ? `rgba(205,110,45,${0.12 + rnd() * 0.18})` : `rgba(255,214,165,${0.12 + rnd() * 0.2})`;
+      g.lineWidth = 0.8 + rnd() * 0.6;
       for (const dx of [-w, 0, w]) {
         for (const dy of [-h, 0, h]) {
-          const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
-          gr.addColorStop(0, col);
-          gr.addColorStop(1, 'rgba(0,0,0,0)');
-          g.fillStyle = gr;
-          g.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+          const px = x + dx;
+          const py = y + dy;
+          if (px + len < 0 || px - len > w || py + len < 0 || py - len > h) continue;
+          g.beginPath();
+          g.moveTo(px, py);
+          g.quadraticCurveTo(px + c * 0.5 + sn * 0.3, py + sn * 0.5 - c * 0.3, px + c, py + sn);
+          g.stroke();
         }
       }
     }
-    for (let i = 0; i < 16000; i++) {
-      g.fillStyle = rnd() < 0.5 ? `rgba(205,112,48,${0.15 + rnd() * 0.25})` : `rgba(255,205,150,${0.15 + rnd() * 0.25})`;
-      g.fillRect(rnd() * w, rnd() * h, 1.5, 1.5);
-    }
-    g.lineCap = 'round';
-    for (let i = 0; i < 2200; i++) {
-      const x = rnd() * w;
-      const y = rnd() * h;
-      const len = 2 + rnd() * 4;
-      const a = rnd() * Math.PI * 2;
-      g.strokeStyle = rnd() < 0.5 ? 'rgba(214,118,52,.35)' : 'rgba(255,200,140,.35)';
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-      g.stroke();
-    }
-    g.fillStyle = 'rgba(190,100,40,.18)';
+    g.fillStyle = 'rgba(180,90,35,.13)';
     for (let x = 0; x <= w; x += 128) {
       for (let y = 0; y <= h; y += 128) {
         g.beginPath();
-        g.arc(x, y, 3, 0, Math.PI * 2);
+        g.arc(x, y, 2.6, 0, Math.PI * 2);
         g.fill();
       }
     }
@@ -588,7 +624,7 @@
   function ground(size) {
     const g = new T.PlaneGeometry(size, size);
     g.rotateX(-Math.PI / 2);
-    grassTex.repeat.set(size / 4, size / 4);
+    grassTex.repeat.set(size / 8, size / 8);
     const m = new T.Mesh(g, new T.MeshStandardMaterial({ map: grassTex, roughness: 1, metalness: 0 }));
     m.receiveShadow = true;
     return m;

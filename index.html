@@ -9,38 +9,38 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚂</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <header id="top">
-  <div class="actions">
-    <button id="btnPause" class="icon-btn" title="Pausar trenes">⏸️</button>
-    <button id="btnSound" class="icon-btn" title="Sonido">🔊</button>
-    <button id="btnRotL" class="icon-btn" title="Girar vista (Q)">↺</button>
-    <button id="btnRotR" class="icon-btn" title="Girar vista (E)">↻</button>
-    <button id="btnCenter" class="icon-btn" title="Centrar vista">🎯</button>
-    <button id="btnReset" class="icon-btn" title="Empezar de nuevo">♻️</button>
+  <div class="actions panel">
+    <button id="btnPause" class="icon-btn" title="Pausar trenes"></button>
+    <button id="btnSound" class="icon-btn" title="Sonido"></button>
+    <button id="btnRotL" class="icon-btn" title="Girar vista (Q)"></button>
+    <button id="btnRotR" class="icon-btn" title="Girar vista (E)"></button>
+    <button id="btnCenter" class="icon-btn" title="Centrar vista"></button>
+    <button id="btnReset" class="icon-btn" title="Empezar de nuevo"></button>
   </div>
 </header>
 
-<section id="pieces">
+<section id="pieces" class="panel">
   <div id="pieceList"></div>
   <div class="piece-ctrl">
-    <button id="btnRotPiece" class="icon-btn" title="Girar pieza (R)">⟳</button>
+    <button id="btnRotPiece" class="round-btn" title="Girar pieza (R)"></button>
     <div class="lv">
-      <span class="lv-label">Altura</span>
       <div class="lv-row">
         <button id="btnLvDown" class="mini" title="Más bajo">−</button>
         <span id="levelVal">0</span>
         <button id="btnLvUp" class="mini" title="Más alto">+</button>
       </div>
+      <span class="lv-label">altura</span>
     </div>
   </div>
 </section>
-<nav id="toolbar"></nav>
+<nav id="toolbar" class="panel"></nav>
 <div id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
